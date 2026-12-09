@@ -3,8 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Q3_보고서.xlsx - Excel</title>
-<link id="fav" rel="icon" href="">
+<title>슬리더링크</title>
+<meta name="description" content="점을 이어 하나의 고리를 만드는 숫자 퍼즐">
+<meta property="og:type" content="website">
+<meta property="og:title" content="슬리더링크">
+<meta property="og:description" content="점을 이어 하나의 고리를 만드는 숫자 퍼즐">
+<meta name="twitter:title" content="슬리더링크">
+<link id="fav" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232563eb'/%3E%3C/svg%3E">
 <style>
   :root { color-scheme: light dark; --bg:#f3f4f6; --card:#fff; --fg:#1f2937; --muted:#6b7280; --bd:#d1d5db; --line:#2563eb; --ok:#16a34a; --bad:#dc2626; --dot:#9ca3af; --hover:rgba(37,99,235,.25); }
   @media (prefers-color-scheme: dark) { :root { --bg:#16181d; --card:#1f2229; --fg:#e5e7eb; --muted:#9ca3af; --bd:#3b4150; --line:#60a5fa; --ok:#4ade80; --bad:#f87171; --dot:#6b7280; --hover:rgba(96,165,250,.3); } }
@@ -28,6 +33,15 @@
   .dot { fill:var(--dot); pointer-events:none; }
   .dot.bad { fill:var(--bad); }
   .tip { color:var(--muted); font-size:12px; margin-top:6px; }
+  button.on { background:var(--hover); border-color:var(--line); }
+  #hint { min-height:20px; margin:2px 0 4px; color:#b45309; font-size:13px; }
+  @media (prefers-color-scheme: dark) { #hint { color:#fbbf24; } }
+  .hl { stroke:#f59e0b; stroke-width:11; stroke-linecap:round; opacity:.85; pointer-events:none; animation:pulse 1.2s ease-in-out infinite; }
+  .hl.x { stroke-dasharray:1 14; stroke-width:9; }
+  .hl.wrong { stroke:var(--bad); }
+  .hlc { fill:rgba(245,158,11,.15); stroke:#f59e0b; stroke-width:2; pointer-events:none; }
+  .hlv { fill:none; stroke:#f59e0b; stroke-width:3; pointer-events:none; }
+  @keyframes pulse { 50% { opacity:.35; } }
   /* 보스 키 화면 */
   #boss { display:none; position:fixed; inset:0; z-index:99; background:#fff; color:#222; font:12px Calibri,Arial,"Malgun Gothic",sans-serif; overflow:hidden; }
   #boss.on { display:block; }
@@ -55,21 +69,24 @@
     <button id="undo">되돌리기</button>
     <button id="redo">다시</button>
     <button id="reset">처음부터</button>
+    <button id="hintBtn">힌트</button>
+    <button id="xmode" aria-pressed="false" title="터치 기기용: 켜면 탭이 X 표시가 돼요">X 모드</button>
   </div>
   <div id="status"><span id="info"></span><span id="timer"></span></div>
+  <div id="hint" role="status"></div>
   <svg id="board" role="img" aria-label="슬리더링크 퍼즐판"></svg>
   <div class="row" style="margin-top:8px">
     <label><input id="optErr" type="checkbox"> 오류 표시</label>
     <label><input id="optTimer" type="checkbox"> 타이머 숨김</label>
     <label><input id="optDisguise" type="checkbox"> 탭 위장</label>
   </div>
-  <div class="tip">클릭: 선 → X → 빈칸 순환 · 우클릭: X 토글 · Ctrl+Z / Ctrl+Y · <b>Esc: 보스 키</b></div>
+  <div class="tip">클릭: 선 ↔ 빈칸 · 우클릭(또는 X 모드): X · Ctrl+Z / Ctrl+Y · <b>Esc: 보스 키</b></div>
 </main>
 
 <div id="boss"></div>
 
 <script type="module">
-import { generate, buildGrid, isValid } from './src/index.js';
+import { generate, buildGrid, isValid, countSolutions } from './src/index.js';
 
 const $ = (id) => document.getElementById(id);
 const U = 0, L = 1, X = 2, S = 48, PAD = 20;
@@ -112,7 +129,7 @@ function render() {
   const { n, g, clues, edges } = st;
   const { cells, verts } = findErrors();
   const pt = (i) => [PAD + (i % (n + 1)) * S, PAD + Math.floor(i / (n + 1)) * S];
-  let clueSvg = '', lines = '', marks = '', dots = '', hits = '';
+  let clueSvg = '', lines = '', marks = '', dots = '', hits = '', hl = '';
 
   clues.forEach((k, i) => {
     if (k < 0) return;
@@ -131,17 +148,27 @@ function render() {
     const [x, y] = pt(v);
     dots += `<circle class="dot${verts.has(v) ? ' bad' : ''}" cx="${x}" cy="${y}" r="${verts.has(v) ? 6 : 3}"/>`;
   }
+  if (st.hint && !st.won) {
+    for (const c of st.hint.cells) hl += `<rect class="hlc" x="${PAD + (c % n) * S + 3}" y="${PAD + Math.floor(c / n) * S + 3}" width="${S - 6}" height="${S - 6}" rx="8"/>`;
+    for (const v of st.hint.verts) { const [x, y] = pt(v); hl += `<circle class="hlv" cx="${x}" cy="${y}" r="10"/>`; }
+    for (const h of st.hint.edges) {
+      const [x1, y1] = pt(g.edgeVertices[h.e][0]), [x2, y2] = pt(g.edgeVertices[h.e][1]);
+      hl += `<line class="hl${h.wrong ? ' wrong' : ''}${st.hint.x ? ' x' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+    }
+  }
   const size = n * S + PAD * 2;
   const svg = $('board');
   svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
   svg.classList.toggle('won', st.won);
-  svg.innerHTML = clueSvg + lines + marks + dots + (st.won ? '' : hits);
+  svg.innerHTML = hl + clueSvg + lines + marks + dots + (st.won ? '' : hits);
 
   $('undo').disabled = !hist.length || st.won;
   $('redo').disabled = !redo.length || st.won;
   $('reset').disabled = st.won;
+  $('hintBtn').disabled = st.won;
+  $('hint').textContent = st.hint && !st.won ? '힌트: ' + st.hint.msg : '';
   const info = $('info');
-  info.textContent = st.won ? `클리어! (${fmt(st.elapsed)})` : `${st.label} · ${n}×${n} · ${DIFF_KO[st.diff]}`;
+  info.textContent = st.won ? `클리어! (${fmt(st.elapsed)}${st.hints ? ' · 힌트 ' + st.hints + '회' : ''})` : `${st.label} · ${n}×${n} · ${DIFF_KO[st.diff]}`;
   $('status').classList.toggle('win', st.won);
   updateTimer();
 }
@@ -152,12 +179,12 @@ function updateTimer() { $('timer').textContent = cfg.hideTimer || !st ? '' : fm
 // ---------- 게임 로직 ----------
 function save() {
   if (!st || st.won) return;
-  store.set(SAVE_KEY, { n: st.n, seed: st.seed, diff: st.diff, label: st.label, clues: Array.from(st.clues), edges: Array.from(st.edges), elapsed: st.elapsed });
+  store.set(SAVE_KEY, { n: st.n, seed: st.seed, diff: st.diff, label: st.label, clues: Array.from(st.clues), edges: Array.from(st.edges), elapsed: st.elapsed, hints: st.hints, solution: st.solution ? Array.from(st.solution) : null });
 }
 
 function start(d) {
   const g = buildGrid(d.n, d.n);
-  st = { n: d.n, seed: d.seed, diff: d.diff, label: d.label, g, clues: Int8Array.from(d.clues), edges: Int8Array.from(d.edges), elapsed: d.elapsed || 0, won: false };
+  st = { n: d.n, seed: d.seed, diff: d.diff, label: d.label, g, clues: Int8Array.from(d.clues), edges: Int8Array.from(d.edges), elapsed: d.elapsed || 0, won: false, hints: d.hints || 0, hint: null, solution: d.solution ? Int8Array.from(d.solution) : null };
   hist = []; redo = [];
   $('size').value = String(d.n);
   $('diff').value = d.diff;
@@ -172,12 +199,13 @@ function newGame(n, seed, diff, label) {
   setTimeout(() => {   // 화면이 먼저 갱신되도록 한 틱 양보
     let p = null, s = seed;
     while (!p) p = generate(n, n, { seed: s++, difficulty: diff });
-    start({ n, seed, diff, label, clues: p.clues, edges: new Array(buildGrid(n, n).nE).fill(0) });
+    start({ n, seed, diff, label, clues: p.clues, solution: p.solution, edges: new Array(buildGrid(n, n).nE).fill(0) });
     busy = false;
   }, 30);
 }
 
 function afterChange() {
+  st.hint = null;
   if (isValid(st.g, st.edges, st.clues)) { st.won = true; store.del(SAVE_KEY); }
   render();
   save();
@@ -208,7 +236,7 @@ board.addEventListener('click', (ev) => {
   const t = ev.target.closest('.hit');
   if (!t || !st || st.won) return;
   const e = +t.dataset.e;
-  setEdge(e, (st.edges[e] + 1) % 3);
+  setEdge(e, xMode ? (st.edges[e] === X ? U : X) : (st.edges[e] === L ? U : L));
 });
 board.addEventListener('contextmenu', (ev) => {
   ev.preventDefault();
@@ -231,6 +259,78 @@ $('reset').onclick = () => {
   if (!confirm('지금까지 그은 선을 모두 지울까요?')) return;
   st.edges.fill(0); hist = []; redo = []; afterChange();
 };
+
+// ---------- 힌트 / X 모드 ----------
+let xMode = false;
+$('xmode').onclick = () => { xMode = !xMode; $('xmode').classList.toggle('on', xMode); $('xmode').setAttribute('aria-pressed', String(xMode)); };
+
+function getSolution() {
+  if (st.solution) return st.solution;
+  const r = countSolutions(st.g, st.clues, 1);
+  st.solution = r.solution ? Int8Array.from(r.solution, (v) => (v === L ? 1 : 0)) : null;
+  return st.solution;
+}
+
+function setHint(h) {
+  st.hint = { edges: h.edges.map((x) => (typeof x === 'number' ? { e: x } : x)), x: !!h.x, cells: h.cells || [], verts: h.verts || [], msg: h.msg };
+  render();
+  save();
+}
+
+// 현재 상태에서 기본 규칙만으로 확정되는 변 하나(선 우선)를 찾는다.
+function deduce() {
+  const { g, edges, clues } = st;
+  const count = (list) => {
+    let line = 0; const unk = [];
+    for (const e of list) { if (edges[e] === L) line++; else if (edges[e] === U) unk.push(e); }
+    return { line, unk };
+  };
+  let lineHint = null, xHint = null;
+  for (let c = 0; c < g.nCells && !lineHint; c++) {
+    const k = clues[c];
+    if (k < 0) continue;
+    const { line, unk } = count(g.cellEdges[c]);
+    if (!unk.length) continue;
+    if (line === k) xHint = xHint || { edges: unk, x: true, cells: [c], msg: `숫자 ${k} 칸에 선이 이미 ${k}개 있어요. 남은 변은 전부 X예요.` };
+    else if (line + unk.length === k) lineHint = { edges: unk, cells: [c], msg: `숫자 ${k} 칸은 선이 ${k - line}개 더 필요한데 남은 변이 정확히 ${unk.length}개예요. 전부 선이에요.` };
+  }
+  for (let v = 0; v < g.nVtx && !lineHint; v++) {
+    const { line, unk } = count(g.vertexEdges[v]);
+    if (!unk.length) continue;
+    if (line === 2) xHint = xHint || { edges: unk, x: true, verts: [v], msg: '표시된 점에는 선이 이미 2개 닿아 있어요. 점에는 선이 최대 2개라서 남은 변은 X예요.' };
+    else if (line === 1 && unk.length === 1) lineHint = { edges: unk, verts: [v], msg: '표시된 점에 선이 1개 닿았는데 이어갈 수 있는 변이 하나뿐이에요. 그 변은 선이에요.' };
+    else if (line === 0 && unk.length === 1) xHint = xHint || { edges: unk, x: true, verts: [v], msg: '표시된 점은 갈 수 있는 변이 하나뿐인데, 점에는 선이 0개 또는 2개만 닿을 수 있어요. 그 변은 X예요.' };
+  }
+  return lineHint || xHint;
+}
+
+function showHint() {
+  if (!st || st.won) return;
+  const { g, edges } = st;
+  const sol = getSolution();
+  st.hints++;
+  // 1) 틀린 표시가 있으면 먼저 알려준다
+  if (sol) {
+    const wrong = [];
+    for (let e = 0; e < g.nE; e++) if ((edges[e] === L && !sol[e]) || (edges[e] === X && sol[e])) wrong.push({ e, wrong: true });
+    if (wrong.length) return setHint({ edges: wrong, msg: `빨간색으로 표시된 ${wrong.length}곳이 틀렸어요. 선이 아닌 곳에 선을 그었거나, 선이어야 할 곳에 X를 했어요.` });
+  }
+  // 2) 기본 규칙으로 확정되는 변
+  const d = deduce();
+  if (d) return setHint(d);
+  // 3) 규칙만으로 안 풀리면 정답 선 하나를 알려준다 (진행 중인 선의 끝 우선)
+  if (sol) {
+    let pick = -1;
+    for (let e = 0; e < g.nE; e++) {
+      if (!sol[e] || edges[e] === L) continue;
+      if (pick < 0) pick = e;
+      if (g.edgeVertices[e].some((v) => g.vertexEdges[v].filter((x) => edges[x] === L).length === 1)) { pick = e; break; }
+    }
+    if (pick >= 0) return setHint({ edges: [pick], msg: '쉬운 규칙만으로는 안 풀리는 곳이에요. 표시된 변이 선이에요. 고리는 하나로 이어져야 한다는 점을 떠올려 보세요.' });
+  }
+  setHint({ edges: [], msg: '지금은 줄 수 있는 힌트가 없어요.' });
+}
+$('hintBtn').onclick = showHint;
 
 // ---------- 설정 / 위장 ----------
 function applyCfg() {
