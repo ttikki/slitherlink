@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q3_보고서.xlsx - Excel</title>
+<link id="fav" rel="icon" href="">
+<style>
+  :root { color-scheme: light dark; --bg:#f3f4f6; --card:#fff; --fg:#1f2937; --muted:#6b7280; --bd:#d1d5db; --line:#2563eb; --ok:#16a34a; --bad:#dc2626; --dot:#9ca3af; --hover:rgba(37,99,235,.25); }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181d; --card:#1f2229; --fg:#e5e7eb; --muted:#9ca3af; --bd:#3b4150; --line:#60a5fa; --ok:#4ade80; --bad:#f87171; --dot:#6b7280; --hover:rgba(96,165,250,.3); } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:12px; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
+  main { max-width:560px; margin:0 auto; background:var(--card); border:1px solid var(--bd); border-radius:8px; padding:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:8px; }
+  select, button { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--bd); border-radius:6px; padding:4px 10px; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  label { color:var(--muted); font-size:13px; white-space:nowrap; }
+  #status { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; min-height:21px; }
+  #status.win { color:var(--ok); font-weight:600; }
+  svg { width:100%; height:auto; display:block; touch-action:manipulation; user-select:none; }
+  .clue { font:600 20px system-ui,sans-serif; text-anchor:middle; dominant-baseline:central; fill:var(--fg); pointer-events:none; }
+  .clue.bad { fill:var(--bad); }
+  .ln { stroke:var(--line); stroke-width:5; stroke-linecap:round; pointer-events:none; }
+  .won .ln { stroke:var(--ok); }
+  .xm { stroke:var(--muted); stroke-width:2; stroke-linecap:round; fill:none; pointer-events:none; }
+  .hit { stroke:transparent; stroke-width:24; stroke-linecap:round; cursor:pointer; }
+  .hit:hover { stroke:var(--hover); }
+  .dot { fill:var(--dot); pointer-events:none; }
+  .dot.bad { fill:var(--bad); }
+  .tip { color:var(--muted); font-size:12px; margin-top:6px; }
+  /* 보스 키 화면 */
+  #boss { display:none; position:fixed; inset:0; z-index:99; background:#fff; color:#222; font:12px Calibri,Arial,"Malgun Gothic",sans-serif; overflow:hidden; }
+  #boss.on { display:block; }
+  #boss .bt { background:#107c41; color:#fff; padding:6px 12px; font-size:13px; }
+  #boss .br { background:#f3f3f3; border-bottom:1px solid #ddd; padding:6px 12px; color:#444; }
+  #boss .br span { margin-right:16px; }
+  #boss .bf { border-bottom:1px solid #ddd; padding:4px 12px; color:#666; }
+  #boss .bg { overflow:auto; height:calc(100vh - 90px); }
+  #boss table { border-collapse:collapse; }
+  #boss th, #boss td { border:1px solid #e1e1e1; padding:2px 8px; min-width:84px; height:20px; text-align:right; white-space:nowrap; }
+  #boss th { background:#f3f3f3; font-weight:400; color:#555; text-align:center; }
+  #boss td:first-child, #boss th:first-child { min-width:36px; text-align:center; background:#f3f3f3; color:#555; }
+  #boss td.t { text-align:left; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <select id="size"><option value="5">5×5</option><option value="7" selected>7×7</option><option value="10">10×10</option></select>
+    <select id="diff"><option value="easy">쉬움</option><option value="medium" selected>보통</option><option value="hard">어려움</option></select>
+    <button id="new">새 퍼즐</button>
+    <button id="daily">오늘의 퍼즐</button>
+  </div>
+  <div class="row">
+    <button id="undo">되돌리기</button>
+    <button id="redo">다시</button>
+    <button id="reset">처음부터</button>
+  </div>
+  <div id="status"><span id="info"></span><span id="timer"></span></div>
+  <svg id="board" role="img" aria-label="슬리더링크 퍼즐판"></svg>
+  <div class="row" style="margin-top:8px">
+    <label><input id="optErr" type="checkbox"> 오류 표시</label>
+    <label><input id="optTimer" type="checkbox"> 타이머 숨김</label>
+    <label><input id="optDisguise" type="checkbox"> 탭 위장</label>
+  </div>
+  <div class="tip">클릭: 선 → X → 빈칸 순환 · 우클릭: X 토글 · Ctrl+Z / Ctrl+Y · <b>Esc: 보스 키</b></div>
+</main>
+
+<div id="boss"></div>
+
+<script type="module">
+import { generate, buildGrid, isValid } from './src/index.js';
+
+const $ = (id) => document.getElementById(id);
+const U = 0, L = 1, X = 2, S = 48, PAD = 20;
+const SAVE_KEY = 'slither:save:v1', CFG_KEY = 'slither:cfg:v1';
+const DIFF_KO = { easy: '쉬움', medium: '보통', hard: '어려움' };
+const FAKE_TITLE = 'Q3_보고서.xlsx - Excel';
+const FAV_X = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23107c41'/%3E%3Ctext x='8' y='12' font-size='11' font-weight='700' text-anchor='middle' fill='white' font-family='Arial'%3EX%3C/text%3E%3C/svg%3E";
+const FAV_G = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232563eb'/%3E%3C/svg%3E";
+
+// localStorage는 막혀 있을 수 있어서 모두 try/catch
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+
+let st = null, hist = [], redo = [], bossOn = false, busy = false;
+const cfg = Object.assign({ errors: true, hideTimer: false, disguise: true }, store.get(CFG_KEY) || {});
+
+// ---------- 렌더링 ----------
+function findErrors() {
+  const cells = new Set(), verts = new Set();
+  if (!cfg.errors) return { cells, verts };
+  const { g, edges, clues } = st;
+  for (let c = 0; c < g.nCells; c++) {
+    if (clues[c] < 0) continue;
+    let line = 0, unk = 0;
+    for (const e of g.cellEdges[c]) { if (edges[e] === L) line++; else if (edges[e] === U) unk++; }
+    if (line > clues[c] || line + unk < clues[c]) cells.add(c);
+  }
+  for (let v = 0; v < g.nVtx; v++) {
+    let line = 0, unk = 0;
+    for (const e of g.vertexEdges[v]) { if (edges[e] === L) line++; else if (edges[e] === U) unk++; }
+    if (line > 2 || (line === 1 && unk === 0)) verts.add(v);
+  }
+  return { cells, verts };
+}
+
+function render() {
+  const { n, g, clues, edges } = st;
+  const { cells, verts } = findErrors();
+  const pt = (i) => [PAD + (i % (n + 1)) * S, PAD + Math.floor(i / (n + 1)) * S];
+  let clueSvg = '', lines = '', marks = '', dots = '', hits = '';
+
+  clues.forEach((k, i) => {
+    if (k < 0) return;
+    clueSvg += `<text class="clue${cells.has(i) ? ' bad' : ''}" x="${PAD + (i % n) * S + S / 2}" y="${PAD + Math.floor(i / n) * S + S / 2}">${k}</text>`;
+  });
+  for (let e = 0; e < g.nE; e++) {
+    const [x1, y1] = pt(g.edgeVertices[e][0]), [x2, y2] = pt(g.edgeVertices[e][1]);
+    if (edges[e] === L) lines += `<line class="ln" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+    if (edges[e] === X) {
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      marks += `<path class="xm" d="M${mx - 5} ${my - 5}L${mx + 5} ${my + 5}M${mx - 5} ${my + 5}L${mx + 5} ${my - 5}"/>`;
+    }
+    hits += `<line class="hit" data-e="${e}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  }
+  for (let v = 0; v < g.nVtx; v++) {
+    const [x, y] = pt(v);
+    dots += `<circle class="dot${verts.has(v) ? ' bad' : ''}" cx="${x}" cy="${y}" r="${verts.has(v) ? 6 : 3}"/>`;
+  }
+  const size = n * S + PAD * 2;
+  const svg = $('board');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.classList.toggle('won', st.won);
+  svg.innerHTML = clueSvg + lines + marks + dots + (st.won ? '' : hits);
+
+  $('undo').disabled = !hist.length || st.won;
+  $('redo').disabled = !redo.length || st.won;
+  $('reset').disabled = st.won;
+  const info = $('info');
+  info.textContent = st.won ? `클리어! (${fmt(st.elapsed)})` : `${st.label} · ${n}×${n} · ${DIFF_KO[st.diff]}`;
+  $('status').classList.toggle('win', st.won);
+  updateTimer();
+}
+
+const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+function updateTimer() { $('timer').textContent = cfg.hideTimer || !st ? '' : fmt(st.elapsed); }
+
+// ---------- 게임 로직 ----------
+function save() {
+  if (!st || st.won) return;
+  store.set(SAVE_KEY, { n: st.n, seed: st.seed, diff: st.diff, label: st.label, clues: Array.from(st.clues), edges: Array.from(st.edges), elapsed: st.elapsed });
+}
+
+function start(d) {
+  const g = buildGrid(d.n, d.n);
+  st = { n: d.n, seed: d.seed, diff: d.diff, label: d.label, g, clues: Int8Array.from(d.clues), edges: Int8Array.from(d.edges), elapsed: d.elapsed || 0, won: false };
+  hist = []; redo = [];
+  $('size').value = String(d.n);
+  $('diff').value = d.diff;
+  render();
+  save();
+}
+
+function newGame(n, seed, diff, label) {
+  if (busy) return;
+  busy = true;
+  $('info').textContent = '생성 중…';
+  setTimeout(() => {   // 화면이 먼저 갱신되도록 한 틱 양보
+    let p = null, s = seed;
+    while (!p) p = generate(n, n, { seed: s++, difficulty: diff });
+    start({ n, seed, diff, label, clues: p.clues, edges: new Array(buildGrid(n, n).nE).fill(0) });
+    busy = false;
+  }, 30);
+}
+
+function afterChange() {
+  if (isValid(st.g, st.edges, st.clues)) { st.won = true; store.del(SAVE_KEY); }
+  render();
+  save();
+}
+
+function setEdge(e, v) {
+  const old = st.edges[e];
+  if (old === v) return;
+  st.edges[e] = v;
+  hist.push([e, old, v]);
+  redo = [];
+  afterChange();
+}
+function undo() {
+  if (st.won || !hist.length) return;
+  const [e, old, v] = hist.pop();
+  st.edges[e] = old; redo.push([e, old, v]); afterChange();
+}
+function redoMove() {
+  if (st.won || !redo.length) return;
+  const [e, old, v] = redo.pop();
+  st.edges[e] = v; hist.push([e, old, v]); afterChange();
+}
+
+// ---------- 입력 ----------
+const board = $('board');
+board.addEventListener('click', (ev) => {
+  const t = ev.target.closest('.hit');
+  if (!t || !st || st.won) return;
+  const e = +t.dataset.e;
+  setEdge(e, (st.edges[e] + 1) % 3);
+});
+board.addEventListener('contextmenu', (ev) => {
+  ev.preventDefault();
+  const t = ev.target.closest('.hit');
+  if (!t || !st || st.won) return;
+  const e = +t.dataset.e;
+  setEdge(e, st.edges[e] === X ? U : X);
+});
+
+$('new').onclick = () => newGame(+$('size').value, Math.floor(Math.random() * 1e9), $('diff').value, '새 퍼즐');
+$('daily').onclick = () => {
+  const d = new Date();
+  const seed = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  newGame(+$('size').value, seed, $('diff').value, `오늘의 퍼즐 ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+};
+$('undo').onclick = undo;
+$('redo').onclick = redoMove;
+$('reset').onclick = () => {
+  if (!st || !hist.length && !st.edges.some((v) => v)) return;
+  if (!confirm('지금까지 그은 선을 모두 지울까요?')) return;
+  st.edges.fill(0); hist = []; redo = []; afterChange();
+};
+
+// ---------- 설정 / 위장 ----------
+function applyCfg() {
+  document.title = cfg.disguise ? FAKE_TITLE : '슬리더링크';
+  $('fav').href = cfg.disguise ? FAV_X : FAV_G;
+  $('optErr').checked = cfg.errors;
+  $('optTimer').checked = cfg.hideTimer;
+  $('optDisguise').checked = cfg.disguise;
+  if (st) render();
+}
+$('optErr').onchange = (e) => { cfg.errors = e.target.checked; store.set(CFG_KEY, cfg); applyCfg(); };
+$('optTimer').onchange = (e) => { cfg.hideTimer = e.target.checked; store.set(CFG_KEY, cfg); applyCfg(); };
+$('optDisguise').onchange = (e) => { cfg.disguise = e.target.checked; store.set(CFG_KEY, cfg); applyCfg(); };
+
+// ---------- 보스 키 (Esc) ----------
+(function buildBoss() {
+  const labels = ['매출', '매출원가', '매출총이익', '인건비', '임차료', '마케팅비', '감가상각비', '영업이익', '영업외수익', '법인세', '당기순이익'];
+  let rows = '';
+  for (let r = 1; r <= 40; r++) {
+    rows += `<tr><td>${r}</td><td class="t">${r === 1 ? '구분' : labels[(r - 2) % labels.length]}</td>`;
+    for (let c = 0; c < 6; c++) rows += `<td>${r === 1 ? ['1월', '2월', '3월', '4월', '5월', '6월'][c] : ((r * 7919 + c * 104729) % 90000 + 10000).toLocaleString()}</td>`;
+    rows += '</tr>';
+  }
+  $('boss').innerHTML = `<div class="bt">${FAKE_TITLE}</div>
+    <div class="br"><span>파일</span><span><b>홈</b></span><span>삽입</span><span>페이지 레이아웃</span><span>수식</span><span>데이터</span><span>검토</span><span>보기</span></div>
+    <div class="bf">fx &nbsp; =SUM(C2:C11)</div>
+    <div class="bg"><table><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr>${rows}</table></div>`;
+})();
+
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    bossOn = !bossOn;
+    $('boss').classList.toggle('on', bossOn);
+    if (bossOn) { document.title = FAKE_TITLE; $('fav').href = FAV_X; } else applyCfg();
+    return;
+  }
+  if (bossOn || !st) return;
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redoMove() : undo(); }
+  else if (mod && k === 'y') { e.preventDefault(); redoMove(); }
+});
+
+// ---------- 타이머 ----------
+setInterval(() => {
+  if (!st || st.won || bossOn || busy || document.hidden) return;
+  st.elapsed++;
+  updateTimer();
+  if (st.elapsed % 5 === 0) save();
+}, 1000);
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+// ---------- 시작: 저장된 게임 이어하기 ----------
+applyCfg();
+const saved = store.get(SAVE_KEY);
+if (saved && Array.isArray(saved.clues) && Array.isArray(saved.edges) && saved.n && saved.clues.length === saved.n * saved.n) start(saved);
+else newGame(7, Math.floor(Math.random() * 1e9), 'medium', '새 퍼즐');
+</script>
+</body>
+</html>
