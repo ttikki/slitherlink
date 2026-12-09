@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slitherlink – generator check</title>
+<style>
+  :root { --bg:#fff; --fg:#1f2328; --muted:#6b7280; --line:#2563eb; --dot:#9ca3af; --border:#d1d5db; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --fg:#e5e7eb; --muted:#9ca3af; --line:#60a5fa; --dot:#6b7280; --border:#374151; }
+  }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
+  main { max-width:560px; margin:0 auto; }
+  h1 { font-size:18px; margin:0 0 12px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
+  select, input, button { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:4px 8px; }
+  input[type=number] { width:96px; }
+  button { cursor:pointer; }
+  #info { color:var(--muted); font-size:13px; min-height:20px; }
+  svg { width:100%; height:auto; display:block; margin-top:8px; }
+  .clue { fill:var(--fg); font:600 20px system-ui,sans-serif; text-anchor:middle; dominant-baseline:central; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Slitherlink – 생성기 확인용</h1>
+  <div class="row">
+    <select id="size"><option value="5">5×5</option><option value="7" selected>7×7</option><option value="10">10×10</option></select>
+    <select id="diff"><option value="easy">쉬움</option><option value="medium" selected>보통</option><option value="hard">어려움</option></select>
+    <input id="seed" type="number" value="1" aria-label="seed">
+    <button id="go">생성</button>
+    <button id="rand">랜덤 시드</button>
+    <label><input id="show" type="checkbox"> 정답 보기</label>
+  </div>
+  <div id="info"></div>
+  <svg id="board" role="img" aria-label="슬리더링크 퍼즐"></svg>
+</main>
+<script type="module">
+import { generate, buildGrid } from './src/index.js';
+const $ = (id) => document.getElementById(id);
+const S = 48, PAD = 20;
+let puzzle = null;
+
+function render() {
+  if (!puzzle) return;
+  const { R, C, clues, solution } = puzzle, g = buildGrid(R, C);
+  const W = C * S + PAD * 2, H = R * S + PAD * 2;
+  let out = '';
+  if ($('show').checked)
+    solution.forEach((v, e) => {
+      if (!v) return;
+      const [a, b] = g.edgeVertices[e];
+      const p = (i) => [PAD + (i % (C + 1)) * S, PAD + Math.floor(i / (C + 1)) * S];
+      const [x1, y1] = p(a), [x2, y2] = p(b);
+      out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--line)" stroke-width="5" stroke-linecap="round"/>`;
+    });
+  for (let r = 0; r <= R; r++) for (let c = 0; c <= C; c++)
+    out += `<circle cx="${PAD + c * S}" cy="${PAD + r * S}" r="3" fill="var(--dot)"/>`;
+  clues.forEach((k, i) => {
+    if (k < 0) return;
+    out += `<text class="clue" x="${PAD + (i % C) * S + S / 2}" y="${PAD + Math.floor(i / C) * S + S / 2}">${k}</text>`;
+  });
+  $('board').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  $('board').innerHTML = out;
+}
+
+function run() {
+  const n = Number($('size').value);
+  const t0 = performance.now();
+  puzzle = generate(n, n, { seed: Number($('seed').value) || 1, difficulty: $('diff').value });
+  const ms = (performance.now() - t0).toFixed(0);
+  $('info').textContent = `${n}×${n} · 판정 난이도: ${puzzle.difficulty}${puzzle.matched ? '' : ' (목표 미달)'} · 시도 ${puzzle.tries}회 · ${ms}ms`;
+  render();
+}
+$('go').onclick = run;
+$('rand').onclick = () => { $('seed').value = Math.floor(Math.random() * 1e6); run(); };
+$('show').onchange = render;
+run();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "slitherlink",
+  "version": "0.1.0",
+  "description": "Slitherlink puzzle generator + solver (verification build)",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node test/verify.mjs"
+  },
+  "license": "MIT"
+}
